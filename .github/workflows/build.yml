@@ -1,0 +1,61 @@
+name: Build MonTether iOS (unsigned IPA)
+
+"on":
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: macos-14
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Unzip source
+        run: |
+          unzip -o MonTether-source.zip -d src
+          ls -la src
+
+      - name: Install XcodeGen
+        run: |
+          if ! command -v xcodegen >/dev/null 2>&1; then
+            brew install xcodegen
+          fi
+          xcodegen --version
+          xcodebuild -version
+
+      - name: Generate Xcode project
+        working-directory: src
+        run: xcodegen generate
+
+      - name: Build unsigned
+        working-directory: src
+        run: |
+          set -o pipefail
+          xcodebuild \
+            -project MonTether.xcodeproj \
+            -scheme MonTether \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            build 2>&1 | tee build.log
+          test -d build/Build/Products/Release-iphoneos/MonTether.app
+
+      - name: Package IPA
+        working-directory: src
+        run: |
+          rm -rf Payload MonTether-unsigned.ipa
+          mkdir Payload
+          cp -R build/Build/Products/Release-iphoneos/MonTether.app Payload/
+          zip -r -y MonTether-unsigned.ipa Payload
+          unzip -l MonTether-unsigned.ipa | head -30
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: MonTether-unsigned-ipa
+          path: src/MonTether-unsigned.ipa
+          retention-days: 30
